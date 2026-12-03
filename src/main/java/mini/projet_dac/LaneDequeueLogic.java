@@ -1,106 +1,133 @@
 package mini.projet_dac;
-//every comment and modification and everything is mine here
 
-import java.util.concurrent.locks.*;
-import java.util.concurrent.atomic.*;
-import java.util.Deque;
 import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.Iterator;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
 
-
+/**
+ * The queue of cars waiting in one lane.
+ *
+ * <p>In the original simulation each car worked out on its own where to stop, so cars stopped
+ * short of the line, overlapped, or drove into each other. Here the lane hands every car a
+ * {@link Permission} that says exactly where to stop: the first car at the stop line, the
+ * second {@value #CAR_GAP} pixels behind it, and so on. When the front car drives off, every
+ * car behind it moves up one place.
+ *
+ * <p>Thread safety:
+ * <ul>
+ *   <li>one fair {@link ReentrantLock} guards the queue, so cars enter in the order they asked;</li>
+ *   <li>a car arriving at a full lane waits on a {@link Condition} instead of spinning, in a
+ *       {@code while} loop so it re-checks after every wake-up;</li>
+ *   <li>each car's stop position is an {@link AtomicInteger}, because the car's own thread
+ *       reads it while the lane updates it from another thread.</li>
+ * </ul>
+ */
 public class LaneDequeueLogic {
-    /*
-This class manages the queue(line) of cars on a particular lane
-I made this seperately becuase, no matter how much I tried either I could see cars not stopping at
-stopline properly, they would stop few pixels behind the defined stop line pixel, or only one car appearing on a lane or cars colliding, so I created a seperate class
-to define every single rule and logic properly here to make sure the car have some clear sense of rules
-functioning as an independent seperate thread in the system and on the graphic simulation
-     */
 
-    static final int carLimit = 5;// this finalises maximum 5 cars in a particular lane
-    static final int carGap = 80;//gap between each car(measuerd in pixel)
+    /** Most cars one lane holds. A car arriving at a full lane waits for space. */
+    static final int CAR_LIMIT = 5;
+    /** Distance between waiting cars, in pixels. */
+    static final int CAR_GAP = 80;
 
-    private final int stoppingLinePixel;// the main stop line--------------------
-    private final Lock lock = new ReentrantLock(true);//enablinf FIFO--------------------
-   //notfull.await will be called when the array is full and thus car thread can sleep thats why condition used
-    private final Condition notFull = lock.newCondition();//
+    private final int stopLinePixel;
+    private final Lock lock = new ReentrantLock(true); // fair: first come, first served
+    private final Condition notFull = lock.newCondition();
+    private final Deque<Permission> queue = new ArrayDeque<>();
 
-    // Arraydeque is a better choice then any other type here as it allows adding/removing from both ends
-    private final Deque<permission>  queue = new ArrayDeque<>();
-
-    public LaneDequeueLogic(int stoppingLinePixel){
-        this.stoppingLinePixel = stoppingLinePixel;
+    public LaneDequeueLogic(int stopLinePixel) {
+        this.stopLinePixel = stopLinePixel;
     }
 
-    /*
-    This methodis for when a car wants to enter a lane, it gets a 'permission'
-    The try loop inside, clarifies if the queue is full(ie carLimit = 5) sleep, and wait
-    till position available. I used while to intentially make the loop recheck spuriously so
-    their is no race like multiple cars being wake up at the same time trying to enter and overlap
-
-    queue.sie is again first car stop at the stop line number, second 80 pixel behind and so on+80
-
-
+    /**
+     * Joins the back of the queue, waiting while the lane is full.
+     *
+     * @return where this car must stop: the stop line, or behind the last car in the queue
      */
-    public permission enqueue() throws InterruptedException{
+    public Permission enqueue() throws InterruptedException {
         lock.lock();
-        try{
-            while(queue.size()>= carLimit){
+        try {
+            while (queue.size() >= CAR_LIMIT) {
                 notFull.await();
             }
-            int position = queue.size();
-            permission p = new permission(stoppingLinePixel - position*carGap);//giving the exact pixel for the car to stop
-            queue.addLast(p);//add to the back permission
-            return p;//permission
-        }finally {
+            Permission permission = new Permission(stopLinePixel - queue.size() * CAR_GAP);
+            queue.addLast(permission);
+            return permission;
+        } finally {
             lock.unlock();
         }
     }
 
-    /*
-    This method is called by the car when the light turns green, the car passess according to
-    its permission number pixel to ensure proper-sophisticated collission free movement
-    pe inside the queue.remove bracket ensures the above request
-
-    signal all to wakeup every car sleeping in the wait room,
+    /**
+     * Leaves the queue when the car drives into the crossroad. Every car that was behind it
+     * moves up one place, and a car waiting for space is woken.
      */
-
-    public void leave(permission pe){
+    public void leave(Permission permission) {
         lock.lock();
-        try{
-            queue.remove(pe);
-            for (permission p : queue){
-                p.stopPixel.addAndGet(carGap);
+        try {
+            boolean behindTheLeavingCar = false;
+            for (Iterator<Permission> it = queue.iterator(); it.hasNext(); ) {
+                Permission next = it.next();
+                if (next == permission) {
+                    it.remove();
+                    behindTheLeavingCar = true;
+                } else if (behindTheLeavingCar) {
+                    next.stopPixel.addAndGet(CAR_GAP);
+                }
             }
-            notFull.signalAll();
-        }finally {
+            if (behindTheLeavingCar) {
+                notFull.signalAll();
+            }
+        } finally {
             lock.unlock();
         }
     }
-//this method how many cars are there on the road, it is used by the  Leastnum counting variables which
-// ensures load balancing
-    public int size(){
-        lock.lock();// locked because arraydequeue is not thread safe, lock will ensure atomic behaviour
+
+    /** Number of cars in the queue. Taken under the lock because ArrayDeque is not thread safe. */
+    public int size() {
+        lock.lock();
         try {
             return queue.size();
-        }finally {
+        } finally {
             lock.unlock();
         }
     }
-/*
-permission is a pass each car hold, inspired by fifo analogy,
- calculations defined in above methods, this is a nested class for organising
 
- */
-    public static final class permission{
-        /*
+    public int stopLinePixel() {
+        return stopLinePixel;
+    }
 
-         */
-        final AtomicInteger stopPixel;
+    /**
+     * Picks the lane with the fewest cars, so traffic spreads across the lanes instead of
+     * piling into one at random.
+     *
+     * @return the lane number, counting from 1 like the rest of the simulation
+     */
+    static int leastBusy(LaneDequeueLogic[] lanes) {
+        int best = 0;
+        int fewest = lanes[0].size();
+        for (int i = 1; i < lanes.length; i++) {
+            int size = lanes[i].size();
+            if (size < fewest) {
+                fewest = size;
+                best = i;
+            }
+        }
+        return best + 1;
+    }
 
-        public permission(int stopPixel) {
+    /** A car's place in the queue: the pixel it must stop at, which moves up as cars ahead leave. */
+    public static final class Permission {
+        private final AtomicInteger stopPixel;
+
+        Permission(int stopPixel) {
             this.stopPixel = new AtomicInteger(stopPixel);
         }
-        public int getStopPixel(){
+
+        public int stopPixel() {
             return stopPixel.get();
         }
     }

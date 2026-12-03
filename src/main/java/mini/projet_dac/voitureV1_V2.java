@@ -1,50 +1,43 @@
-//my comments and modification with this pattern  = //--------------------------------------------
-
 package mini.projet_dac;
 
 import javax.swing.JPanel;
 
 import static mini.projet_dac.MiniProjet_DAC.*;
-//import static mini.projet_dac.MiniProjet_DAC.Lane1Wait;
-//import static mini.projet_dac.MiniProjet_DAC.permitAllocationLock1;
-//import static mini.projet_dac.MiniProjet_DAC.positionPermitVoie1;
 
-
+/** A car on road 1. Each car is its own thread, and drives once across the crossroad. */
 public class voitureV1_V2 extends Thread {
-    
-    //<editor-fold defaultstate="collapsed" desc="Variables Declaration">
-    int matricule;
+
     int p;
     int vitess;
     carrefourManager gestionnaire;
     JPanel car;
-    LaneDequeueLogic lane;//p
-    LaneDequeueLogic.permission permission;//p
+    LaneDequeueLogic lane;
+    LaneDequeueLogic.Permission permission;
 
-    //</editor-fold>
-    
-    public voitureV1_V2(carrefourManager gestionnaire, JPanel Car, int p, int vitess, LaneDequeueLogic lane, LaneDequeueLogic.permission permission){
-        this.car = Car;
+    /**
+     * @param p          lane number, 1 to 4
+     * @param vitess     delay in milliseconds between one-pixel steps
+     * @param lane       the queue of the lane the car drives in
+     * @param permission the car's place in that queue, which says where it must stop
+     */
+    public voitureV1_V2(carrefourManager gestionnaire, JPanel car, int p, int vitess,
+                  LaneDequeueLogic lane, LaneDequeueLogic.Permission permission) {
+        this.car = car;
         this.p = p;
         this.vitess = vitess;
-        this.gestionnaire =gestionnaire;
-        this.lane = lane;//p----------------------------
-        this.permission = permission;//p----------------------
+        this.gestionnaire = gestionnaire;
+        this.lane = lane;
+        this.permission = permission;
     }
-    
-    public void run(){
 
-
-
-        //System.out.println("la voiture sur voie 1");
+    @Override
+    public void run() {
         carNumberInTheStreet.incrementAndGet();
-        gestionnaire.traversee1(car,p,vitess, lane, permission);//p-------------------------
+        gestionnaire.traversee1(car, p, vitess, lane, permission);
         carNumberInTheStreet.decrementAndGet();
 
-
-
-        if(carCounterInTheStreet!=null)
+        if (carCounterInTheStreet != null) {
             carCounterInTheStreet.countDown();
-        //System.out.println("la voiture "+matricule+" sortir du voie 1");
+        }
     }
 }

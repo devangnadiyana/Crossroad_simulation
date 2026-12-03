@@ -1,5 +1,4 @@
 package mini.projet_dac;
-//my comments and modification with this pattern(below, beside or between)  = //--------------------------------------------
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import static java.lang.Thread.sleep;
@@ -7,9 +6,6 @@ import java.util.Random;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.locks.Condition;
-import java.util.concurrent.locks.Lock;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.swing.JButton;
@@ -305,65 +301,23 @@ public class MiniProjet_DAC extends JFrame {
         add(containerPanel);
          //</editor-fold>
     }
-//please ignore this comment, it didnt work
-    //'p0'I am initialising and defining some variables here to deal with that random voie1position, voie2position problem
-
-    /*static boolean[] positionPermitVoie1 = {false, false, false, false};//p0 shared lqne state each thread takes one adds true
-    static boolean[] positionPermitVoie2 = {false, false, false, false};
-    static Lock permitAllocationLock1 = new ReentrantLock(true);//for mutual exclusion
-    static Lock permitAllocationLock2 = new ReentrantLock(true);// for mutual exclusionlock imported
-
-    static Condition Lane1Wait = permitAllocationLock1.newCondition();//for condition syncronisation
-    static Condition Lane2Wait = permitAllocationLock2.newCondition();//for conditional syncronisation
-*/
-    //p0&4 SUBLANE OF ROAD1 AND ROAD 2 ALL HAVING THE STOPLINE PIXEL POSITION 225 AND 310-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+    /** The four lanes of each road, all with the same stop line (pixel 225 on road 1, 310 on road 2). */
     static final LaneDequeueLogic[] Road1Lane = {new LaneDequeueLogic(225), new LaneDequeueLogic(225), new LaneDequeueLogic(225), new LaneDequeueLogic(225)};
     static final LaneDequeueLogic[] Road2Lane = {new LaneDequeueLogic(310), new LaneDequeueLogic(310), new LaneDequeueLogic(310), new LaneDequeueLogic(310)};
 
-    //P0&4 THIS ARRAY WILL HAVE THE TIMESTAMP OF THE LAST CAR IN THE PARTICULAR LANE SO--------------------------------------------------------------------------------------------------------------------------------------------------------
-    //IT CAN BE REFEERED WHILE GIVING PERMISSIONS TO THE MEW CARS WITH PROPER PIXEL POSITIONS
-    //TO ENSURE THEY HAVE SUFFICIENT GAP BETWEEN THE CAR INFRONT-------------------------------------------------------------------------------------------------------------
+    /** When the last car entered each lane, so the next one keeps its distance. */
     static final long[] latestCarRoad1 = new long[4];
     static final long[] latestCarRoad2 = new long[4];
-    static final long MIN_SPAWN_GAP_MS = 600;//THE TIME GAP IN MS BEFORE NEXT CAR IS RELEASED IN A LANE TO ENSURE MINIMUM DISTANCE AND NO OVERLAP BY RELEASING TWO CARS AT THE SAME TIME AND POSITION-----------------------------------------------
-//-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-    /*p-----------------------------------------------
-    The original logic of voie position as defined by the variables, meaning lane allocation for
-    cars on the road was being done with the random variable, the random.nextint(4) code, replacing with
-    this method ensures lane allocation number is given on the basis of whichever lane has the fewest cars
-    at present, becuase the random variable could unknowingly populate a particular lane or inivte
-    collissions or many other problems as random hasno control or logic/ rules for allocating a lane to a car
-     *///-----------------------------------------------
-    static int LeastCarLane(LaneDequeueLogic[] lane){
-        int best = 0;
-        int leastnum = lane[0].size();//lane being in the array category as defined here and in lanedequeueclass, the least populated lane could be defined by the current size of the array
-        for(int i = 1; i< lane.length; i++){
-            int s = lane[i].size();
-            if(s<leastnum){
-                leastnum = s;
-                best = i;
-            }
-        }
-        return best + 1;//because lanes are 1-4 not 0-3
-    }
-    //p-----------------------------------------------
+    /** Minimum time between two cars entering the same lane, so they never appear on top of each other. */
+    static final long MIN_SPAWN_GAP_MS = 600;
 
     public void creationNewCars(ActionEvent e){
         
         startButton.setEnabled(false);
         stopButton.setEnabled(true);
 
-        // implementation with locks not the best because 
-        //there is no guarantee to wake theme with FIFO 
-        //it depends on JVM which could make some problem in high speed and big traffic
-        /*
-        verro2.lock();
-        try{
-            restart.signalAll();
-        }finally{
-            verro2.unlock();
-        }*/
-        //implementation with semaphore solves this problem to us
+        // Release the threads paused by STOP. The semaphore is fair, so they resume in the order
+        // they paused, which waking them through a lock condition would not guarantee.
         if (stopButtonIsActive.get()) {
 
             restart.release(carNumberInTheStreet.get() + 2);
@@ -380,10 +334,10 @@ public class MiniProjet_DAC extends JFrame {
             createCars = new Thread(new Runnable() { //the work of the thread that creats cars
                 @Override
                 public void run() {
-                    int voie1Position;//-----------------------------------------------
-                    int voie2Position;//-----------------------------------------------
+                    int voie1Position;
+                    int voie2Position;
 
-                    while (/*!stopButtonIsActive.get()*/true) {  //this comment was when we used locks
+                    while (true) {
                         try {
                             if (stopButtonIsActive.get()) {
                                 restart.acquire();
@@ -413,112 +367,34 @@ public class MiniProjet_DAC extends JFrame {
                             Logger.getLogger(carrefourManager.class.getName()).log(Level.SEVERE, null, ex);
                         }
 
-                        //p please note my changes here//-----------------------------------------------
                         for (int i = 0; i < carsPerWave; i++) {
 
-                            //p  picking the minimum lane//-----------------------------------------------
-                            voie1Position = LeastCarLane(Road1Lane);
-                            voie2Position = LeastCarLane(Road2Lane);
-                            //-----------------------------------------------
-                            //if a car was release in a lane, this will help wait for sometime through min_spawn_gap_ms
-                            // for some ms before releasing another car to ensure distance and sophistication
+                            // Each car goes to the lane with the fewest cars. The original picked a
+                            // lane at random, which could pile cars into one lane.
+                            voie1Position = LaneDequeueLogic.leastBusy(Road1Lane);
+                            voie2Position = LaneDequeueLogic.leastBusy(Road2Lane);
+
+                            // Keep a minimum gap after the last car that entered the chosen lanes.
                             long now = System.currentTimeMillis();
                             long waitRoad1 = MIN_SPAWN_GAP_MS - (now - latestCarRoad1[voie1Position - 1]);
                             long waitRoad2 = MIN_SPAWN_GAP_MS - (now - latestCarRoad2[voie2Position - 1]);
                             long waitMs = Math.max(waitRoad1, waitRoad2);
-                            if(waitMs>0){
-                                try {
-                                    try {
-                                        sleep(waitMs);
-                                    } catch (InterruptedException ex) {
-                                        throw new RuntimeException(ex);
-                                    }
-                                } finally {//-----------------------------------------------
-
+                            // Join the lane queues. This blocks while a lane is full, and returns where
+                            // each car must stop.
+                            LaneDequeueLogic.Permission permission1;
+                            LaneDequeueLogic.Permission permission2;
+                            try {
+                                if (waitMs > 0) {
+                                    sleep(waitMs);
                                 }
-                            }
-                            // blocks if the chosen lane is at maxlimit, them returns a permission each//-----------------------------------------------
-                            LaneDequeueLogic.permission permission1;
-                            LaneDequeueLogic.permission permission2;
-                            try{
                                 permission1 = Road1Lane[voie1Position - 1].enqueue();
                                 permission2 = Road2Lane[voie2Position - 1].enqueue();
                             } catch (InterruptedException ex) {
                                 Thread.currentThread().interrupt();
                                 break;
                             }
-                            //recording the release time
                             latestCarRoad1[voie1Position - 1] = System.currentTimeMillis();
                             latestCarRoad2[voie2Position - 1] = System.currentTimeMillis();
-
-                            //p//-----------------------------------------------
-
-
-
-
-                            //this will claim a lane
-                            /*permitAllocationLock1.lock();
-                            try{
-                                boolean laneFull;
-
-                                do{
-                                    laneFull = true;
-                                    for(boolean b : positionPermitVoie1){
-                                        if(!b){
-                                            laneFull = false;
-                                            break;
-                                        }
-                                        if(laneFull){
-                                            Lane1Wait.await();//to protect against lost wakeup
-                                        }
-                                    }
-
-                                }while(laneFull);
-                                for(int j = 0; j<4; j++){
-                                    if(!positionPermitVoie1[j]){
-                                        positionPermitVoie1[j] = true;
-                                        voie1Position = j+1;
-                                        break;
-                                    }
-                                }
-                            } catch (InterruptedException ex) {
-                                throw new RuntimeException(ex);
-                            }finally {
-                                permitAllocationLock1.unlock();
-                            }
-
-                            permitAllocationLock2.lock();
-                            try{
-                                boolean lanesFull;
-                                do{
-                                    lanesFull = true;
-                                    for(boolean b : positionPermitVoie2) if (!b){
-                                        lanesFull = false;
-                                        break;
-                                    }
-                                    if(lanesFull){
-                                        Lane2Wait.await();
-                                    }
-                                }while (lanesFull);
-
-                                for(int j = 0; j<4; j++){
-                                    if(!positionPermitVoie2[j]){
-                                        positionPermitVoie2[j] = true;
-                                        voie2Position = j+1;
-                                        break;
-                                    }
-                                }
-                            } catch (InterruptedException ex) {
-                                throw new RuntimeException(ex);
-                            } finally {
-                                permitAllocationLock2.unlock();
-                            }
-                           //
-                           */
-
-
-
-
 
                             voitureV1_V2 voitureVoie1;
                             voitureV2_V1 voitureVoie2;
@@ -531,47 +407,25 @@ public class MiniProjet_DAC extends JFrame {
                             crossroadPanel.add(C2);
                             C2.setBounds(-60, 0, 60, 30);
 
-                            //
-                            //int stopV1 = 225 - (i*80);//
-                            //int stopV2 = 310 -(i*80);//
-
-                            //-----------------------------------------------
-                            // p now while creating thread car will take into account the permission logic so the stop pixel is taken into account alongwith lane ref
-                            voitureVoie1 = new voitureV1_V2(carrefour, C1, voie1Position, voie1Position * speed, Road1Lane[voie1Position - 1], permission1);//creating the car thread
-                            voitureVoie2 = new voitureV2_V1(carrefour, C2, voie2Position, voie2Position * speed, Road2Lane[voie2Position - 1], permission2);//creating the car thread
-                            //-----------------------------------------------
+                            voitureVoie1 = new voitureV1_V2(carrefour, C1, voie1Position, voie1Position * speed, Road1Lane[voie1Position - 1], permission1);
+                            voitureVoie2 = new voitureV2_V1(carrefour, C2, voie2Position, voie2Position * speed, Road2Lane[voie2Position - 1], permission2);
 
                             voitureVoie1.start();
                             voitureVoie2.start();
 
                             try {
-                                /*//-----------------------------------------------
-                                I think it's better to change the sleep from 250 to 1.5k
-                                because it was giving the threads a really smal time before releasing
-                                a new one, I could see cars overlapping from the time they pop
-                                on the screen, so I just tried and tested with 1.5 and although
-                                I see less cars now obviously because waiting time has increased but the
-                                cars are safe from each other colliding as a proper distance is maintained
-                                due to threads being patient before getting released
-                                 *///-----------------------------------------------
+                                // 1.5 s between cars rather than the original 0.25 s: with less time
+                                // between them, new cars could appear on top of each other.
                                 sleep(1500);
                             } catch (InterruptedException ex) {
                                 Logger.getLogger(carrefourManager.class.getName()).log(Level.SEVERE, null, ex);
                             }
                         }
                     }
-                    /* //this was when we used locks
-                    mytimer.stop();
-                    mainStopedTheTimer.set(true);
-                    seconds.set(duree_de_feu.get() / 1000);
-                    lightTimer.setText(String.valueOf(seconds.get()));
-                    */
-
                 }
             });
             createCars.start();
         }
-        //mytimer.start(); //this was when we used locks
     }
 
     public static void main(String[] args) {
