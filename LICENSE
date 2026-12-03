@@ -1,6 +1,7 @@
 MIT License
 
-Copyright (c) 2023 Bakir YAGOUB
+Copyright (c) 2023 Bakir YAGOUB (the original Java Crossroad Simulation)
+Copyright (c) 2026 Devang Nadiyana (thread-safe lane and intersection control, tests)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -1,0 +1,25 @@
+# Builds the simulation and runs the tests, including the concurrency stress tests, on every
+# push and pull request. The tests never open a window.
+name: tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - name: Build and run the tests
+        run: |
+          chmod +x mvnw
+          ./mvnw -B verify
