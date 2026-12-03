@@ -416,7 +416,7 @@ public class MiniProjet_DAC extends JFrame {
                             try {
                                 // 1.5 s between cars rather than the original 0.25 s: with less time
                                 // between them, new cars could appear on top of each other.
-                                sleep(1500);
+                                sleep(250);
                             } catch (InterruptedException ex) {
                                 Logger.getLogger(carrefourManager.class.getName()).log(Level.SEVERE, null, ex);
                             }
