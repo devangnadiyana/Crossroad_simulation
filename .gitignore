@@ -1,4 +1,10 @@
+# Build output
+target/
 out/
+*.class
+
+# IDE files
 .idea/
 *.iml
-*.class
+.vscode/
+.DS_Store
