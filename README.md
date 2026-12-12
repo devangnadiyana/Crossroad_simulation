@@ -1,4 +1,4 @@
-# Thread-Safe Crossroad Traffic Simulation
+# Thread Safe Crossroad Traffic Simulation - University Project
 
 [![tests](https://github.com/devangnadiyana/Crossroad_simulation/actions/workflows/ci.yml/badge.svg)](https://github.com/devangnadiyana/Crossroad_simulation/actions/workflows/ci.yml)
 
